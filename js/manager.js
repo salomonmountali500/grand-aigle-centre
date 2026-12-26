@@ -659,6 +659,8 @@
     } catch (e) { toast('Export impossible sur ce téléphone.', true); }
   }
 
+  app.addEventListener('submit', onSubmit);
+
   app.addEventListener('click', ev => {
     if (ev.target.classList && ev.target.classList.contains('modal-backdrop')) { closeModal(); return; }
     const el = ev.target.closest('[data-tab],[data-filter],[data-student],[data-action]'); if (!el) return;
@@ -727,7 +729,7 @@
   }
 
   // Enregistrement du service worker pour l'installation sur l'écran d'accueil
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=6').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=7').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
 
   init();
 })();
