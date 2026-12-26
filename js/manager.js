@@ -9,7 +9,7 @@
   let ui = {
     tab: 'accueil', elevesFilter: 'tous', search: '', selectedStudentId: null,
     appelDate: C.todayISO(), appelClasse: null, appelDraft: null, appelDirty: false,
-    argentTab: 'paiements', modal: null
+    argentTab: 'paiements', suiviMois: '', modal: null
   };
   let toastTimer = null;
   const SESSION_KEY = 'ga_gestion_key';
@@ -80,7 +80,8 @@
       if (p.nom !== e.nom || p.prenom !== e.prenom) out.push('Identité modifiée : ' + C.fullName(p) + ' → ' + C.fullName(e));
       if (p.classeId !== e.classeId) out.push(C.fullName(e) + ' : classe ' + classNom(before, p.classeId) + ' → ' + classNom(after, e.classeId));
       if (p.statut !== e.statut) out.push(C.fullName(e) + ' : statut ' + statutLabel(p.statut) + ' → ' + statutLabel(e.statut));
-      if ((p.telephone || '') !== (e.telephone || '')) out.push(C.fullName(e) + ' : téléphone ' + (p.telephone || '—') + ' → ' + (e.telephone || '—'));
+      if ((p.tuteurNom || '') !== (e.tuteurNom || '')) out.push(C.fullName(e) + ' : tuteur ' + (p.tuteurNom || '—') + ' → ' + (e.tuteurNom || '—'));
+      const pt = p.tuteurTelephone || p.telephone || '', et = e.tuteurTelephone || e.telephone || ''; if (pt !== et) out.push(C.fullName(e) + ' : téléphone du tuteur ' + (pt || '—') + ' → ' + (et || '—'));
     });
     (before.eleves || []).forEach(e => { if (!ae[e.id]) out.push('Élève supprimé : ' + C.fullName(e)); });
     const labelPayment = (p, s) => { const e = (s.eleves || []).find(x => x.id === p.eleveId); const t = p.type === 'inscription' ? 'frais d\'inscription' : p.type === 'mensualite' ? 'mensualité ' + C.monthLabel(p.periode, true) : (p.libelle || 'paiement'); return (e ? C.fullName(e) : 'Élève') + ' — ' + t + ' : ' + C.formatFCFA(p.montant); };
@@ -123,6 +124,7 @@
         const next = await V.resealVault(fresh, state, dataKeyB64);
         await V.saveVault(next);
         vault = next;
+        try { localStorage.setItem('ga_sync_ts', String(Date.now())); } catch (e) {}
         baseline = snapshotState(state);
         setSavePill('saved');
         if (message) toast(message);
@@ -340,7 +342,7 @@
     let list = state.eleves.slice();
     if (ui.elevesFilter === 'inscrits') list = list.filter(e => e.statut === 'inscrit');
     else if (ui.elevesFilter === 'en_attente') list = list.filter(e => e.statut === 'en_attente');
-    if (q) list = list.filter(e => norm(C.fullName(e) + ' ' + (C.getClass(state, e.classeId) || {}).nom + ' ' + (e.telephone || '')).includes(q));
+    if (q) list = list.filter(e => norm(C.fullName(e) + ' ' + (C.getClass(state, e.classeId) || {}).nom + ' ' + (e.tuteurNom || '') + ' ' + (e.tuteurTelephone || e.telephone || '')).includes(q));
     const ord = {}; C.sortedClasses(state).forEach(c => ord[c.id] = c.ordre);
     return list.sort((a, b) => (ord[a.classeId] || 99) - (ord[b.classeId] || 99) || C.fullName(a).localeCompare(C.fullName(b), 'fr'));
   }
@@ -369,7 +371,7 @@
     const cls = C.getClass(state, e.classeId), f = C.studentFinancials(e, state);
     const anyConf = f.registration.configured || f.months.some(m => m.configured);
     let html = '<div class="row between mb12"><button class="btn btn-sm btn-outline" data-action="back-eleves">' + icon('back') + ' Élèves</button><button class="btn btn-sm btn-outline" data-action="edit-student" data-id="' + esc(e.id) + '">' + icon('edit') + ' Modifier</button></div>';
-    html += '<div class="card"><div class="row"><div class="avatar" style="width:56px;height:56px;font-size:1.05rem">' + esc(C.initials(e)) + '</div><div class="grow"><h1 style="font-size:1.26rem">' + esc(C.fullName(e)) + '</h1><div class="row wrap mt8" style="gap:6px">' + statusBadge(e) + '<span class="badge info">' + esc(cls ? cls.nom : 'Classe ?') + '</span></div><div class="small muted mt8">' + (e.telephone ? 'Tél. ' + esc(e.telephone) + ' · ' : '') + 'Inscrit le ' + C.formatDateShort(e.dateInscription) + '</div></div></div>';
+    html += '<div class="card"><div class="row"><div class="avatar" style="width:56px;height:56px;font-size:1.05rem">' + esc(C.initials(e)) + '</div><div class="grow"><h1 style="font-size:1.26rem">' + esc(C.fullName(e)) + '</h1><div class="row wrap mt8" style="gap:6px">' + statusBadge(e) + '<span class="badge info">' + esc(cls ? cls.nom : 'Classe ?') + '</span></div><div class="small muted mt8">' + ((e.tuteurNom || e.tuteurTelephone || e.telephone) ? 'Tuteur : ' + esc(e.tuteurNom || '—') + ' · Tél. ' + esc(e.tuteurTelephone || e.telephone || '—') + ' · ' : '') + 'Inscrit le ' + C.formatDateShort(e.dateInscription) + '</div></div></div>';
     html += '<div class="divider"></div><div class="btn-row">';
     if (e.statut === 'en_attente') html += '<button class="btn btn-primary" data-action="validate-student" data-id="' + esc(e.id) + '">' + icon('check') + ' Valider l\'inscription</button>';
     if (e.statut !== 'sorti') html += '<button class="btn btn-soft" data-action="pay-student" data-id="' + esc(e.id) + '">' + icon('money') + ' Encaisser</button>';
@@ -444,12 +446,52 @@
   }
 
   /* ---------- ARGENT ---------- */
+  function suiviMonths() {
+    const cur = C.monthKey();
+    const starts = (state.eleves || []).filter(e => e.statut !== 'sorti').map(e => C.monthKey(e.dateInscription || C.todayISO())).filter(Boolean).sort();
+    const start = starts[0] && starts[0] < cur ? starts[0] : cur;
+    let list = C.monthsBetween(start, cur); if (!list.length) list = [cur]; if (!list.includes(cur)) list.push(cur);
+    return Array.from(new Set(list)).sort();
+  }
+  function monthlyTrackerHtml() {
+    const cur = C.monthKey();
+    const months = suiviMonths();
+    let month = ui.suiviMois && months.includes(ui.suiviMois) ? ui.suiviMois : cur;
+    if (!months.includes(month)) month = months[months.length - 1];
+    const students = C.sortedStudents(C.activeStudents(state).filter(e => C.monthKey(e.dateInscription || C.todayISO()) <= month));
+    let paid = 0, partial = 0, unpaid = 0, undef = 0, paidTotal = 0, outTotal = 0;
+    students.forEach(e => { const m = C.monthlySummary(e, state, month); paidTotal += m.paid; if (m.status === 'paye') paid++; else if (m.status === 'partiel') { partial++; outTotal += m.outstanding; } else if (m.status === 'impaye') { unpaid++; outTotal += m.outstanding; } else undef++; });
+    let html = '<div class="sec-head"><h2>Mensualités par mois</h2><span class="badge ' + ((unpaid + partial) ? 'warn' : (students.length && paid === students.length ? 'ok' : 'info')) + '">' + paid + ' payé' + (paid > 1 ? 's' : '') + ' / ' + students.length + '</span></div>';
+    html += '<div class="card tight"><div class="field" style="margin:0 0 10px"><label for="suivi-mois">Mois concerné</label><select id="suivi-mois">' + options(months.slice().reverse().map(m => ({ v: m, l: C.monthLabel(m) + (m === cur ? ' · mois en cours' : '') })), month) + '</select></div>';
+    html += '<div class="small muted mb8">' + (month === cur ? 'Le mois en cours est sélectionné automatiquement.' : 'Vous consultez un mois précédent.') + ' Touchez « Cocher payé » pour enregistrer la mensualité de ce mois.</div>';
+    if (!students.length) html += '<div class="muted small center" style="padding:8px">Aucun élève inscrit validé pour ce mois.</div>';
+    else {
+      html += '<div class="stat-grid" style="margin-bottom:8px"><div class="stat good"><div class="lbl">Payés</div><div class="val">' + paid + ' / ' + students.length + '</div></div><div class="stat ' + (outTotal > 0 ? 'bad' : '') + '"><div class="lbl">Reste à encaisser</div><div class="val">' + C.formatFCFA(outTotal) + '</div><div class="hint">' + C.formatFCFA(paidTotal) + ' encaissés</div></div></div>';
+      if (undef) html += '<div class="alert warn">' + undef + ' élève' + (undef > 1 ? 's' : '') + ' sans mensualité définie pour sa classe. <button class="link" data-action="go-settings">Ouvrir les réglages</button></div>';
+      C.sortedClasses(state).forEach(cls => {
+        const list = students.filter(e => e.classeId === cls.id); if (!list.length) return;
+        html += '<div class="tiny bold muted" style="margin:12px 2px 2px;text-transform:uppercase;letter-spacing:.04em">' + esc(cls.nom) + '</div>';
+        list.forEach(e => {
+          const m = C.monthlySummary(e, state, month); let detail = '', right = '';
+          if (m.status === 'paye') { detail = m.due > 0 ? C.formatFCFA(m.paid) + ' payés sur ' + C.formatFCFA(m.due) : 'Aucun frais mensuel'; right = '<span class="badge ok">' + icon('check') + ' Payé</span>'; }
+          else if (m.status === 'partiel') { detail = C.formatFCFA(m.paid) + ' sur ' + C.formatFCFA(m.due) + ' · reste ' + C.formatFCFA(m.outstanding); right = '<button class="btn btn-sm btn-soft" data-action="suivi-pay" data-id="' + esc(e.id) + '" data-period="' + esc(month) + '">' + icon('money') + ' Compléter</button>'; }
+          else if (m.status === 'impaye') { detail = 'À payer : ' + C.formatFCFA(m.due); right = '<button class="btn btn-sm btn-primary" data-action="suivi-pay" data-id="' + esc(e.id) + '" data-period="' + esc(month) + '">' + icon('check') + ' Cocher payé</button>'; }
+          else { detail = 'Mensualité non définie'; right = '<button class="btn btn-sm btn-soft" data-action="go-settings">Définir</button>'; }
+          html += '<div class="list-line"><div class="avatar" style="width:38px;height:38px;font-size:.78rem">' + esc(C.initials(e)) + '</div><div class="grow"><div class="small bold truncate">' + esc(C.fullName(e)) + '</div><div class="tiny muted">' + detail + '</div></div><div>' + right + '</div></div>';
+        });
+      });
+    }
+    html += '</div>';
+    return html;
+  }
+
   function viewArgent() {
     const now = new Date(), fin = C.financeOverview(state, now);
     let html = '<div class="page-head"><div><h1>Argent</h1><p>Encaissements, dépenses et solde du centre.</p></div></div>';
     html += '<div class="stat-grid"><div class="stat good"><div class="lbl">Encaissé ce mois</div><div class="val">' + C.formatFCFA(fin.monthEncaisse) + '</div></div><div class="stat bad"><div class="lbl">Dépensé ce mois</div><div class="val">' + C.formatFCFA(fin.monthDepenses) + '</div></div><div class="stat blue"><div class="lbl">Solde du mois</div><div class="val">' + C.formatFCFA(fin.monthSolde) + '</div></div><div class="stat"><div class="lbl">Total encaissé</div><div class="val">' + C.formatFCFA(fin.totalEncaisse) + '</div><div class="hint">solde ' + C.formatFCFA(fin.solde) + '</div></div></div>';
     html += '<div class="segmented"><button class="' + (ui.argentTab === 'paiements' ? 'active' : '') + '" data-action="argent-tab" data-value="paiements">Paiements</button><button class="' + (ui.argentTab === 'depenses' ? 'active' : '') + '" data-action="argent-tab" data-value="depenses">Dépenses</button><button class="' + (ui.argentTab === 'entrees' ? 'active' : '') + '" data-action="argent-tab" data-value="entrees">Autres entrées</button></div>';
     if (ui.argentTab === 'paiements') {
+      html += monthlyTrackerHtml();
       const pays = state.paiements.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
       html += '<button class="btn btn-primary btn-block mb12" data-action="add-payment">' + icon('plus') + ' Encaisser un paiement</button><div class="card tight">';
       if (!pays.length) html += '<div class="muted small center" style="padding:8px">Aucun paiement enregistré.</div>';
@@ -498,6 +540,7 @@
     root.innerHTML = '<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true">' + inner + '</div></div>';
     document.body.style.overflow = 'hidden';
     const first = root.querySelector('input:not([type=hidden]),select'); if (first) setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 120);
+    if (ui.modal.type === 'payment-form') setTimeout(refreshPaymentDefaults, 0);
   }
   function closeModal() { ui.modal = null; renderModal(); }
   function modalHead(title, sub) { return '<div class="modal-head"><div><h2>' + title + '</h2>' + (sub ? '<div class="small muted">' + sub + '</div>' : '') + '</div><button class="modal-close" type="button" data-action="close-modal" aria-label="Fermer">×</button></div>'; }
@@ -513,8 +556,9 @@
     html += '<form data-form="student" data-id="' + esc(id || '') + '">';
     html += '<div class="form-row"><div class="field"><label for="f-prenom">Prénom *</label><input id="f-prenom" type="text" name="prenom" value="' + esc(e ? e.prenom : '') + '" placeholder="Ex. : Aline" required autocomplete="off"></div><div class="field"><label for="f-nom">Nom *</label><input id="f-nom" type="text" name="nom" value="' + esc(e ? e.nom : '') + '" placeholder="Ex. : NKOUNKOU" required autocomplete="off"></div></div>';
     html += '<div class="form-row"><div class="field"><label for="f-classe">Classe *</label><select id="f-classe" name="classeId">' + options(C.sortedClasses(state).map(c => ({ v: c.id, l: c.nom })), clsId) + '</select></div><div class="field"><label for="f-statut">Statut</label><select id="f-statut" name="statut">' + options([{ v: 'en_attente', l: 'En attente d\'inscription' }, { v: 'inscrit', l: 'Inscrit (actif)' }, { v: 'sorti', l: 'Sorti' }], e ? e.statut : 'en_attente') + '</select></div></div>';
-    html += '<div class="form-row"><div class="field"><label for="f-tel">Téléphone du parent</label><input id="f-tel" type="tel" name="telephone" value="' + esc(e ? e.telephone || '' : '') + '" placeholder="06 …" inputmode="tel"></div><div class="field"><label for="f-date">Date d\'inscription</label><input id="f-date" type="date" name="dateInscription" value="' + esc(e ? e.dateInscription : C.todayISO()) + '"></div></div>';
-    html += '<div class="field"><label for="f-sexe">Sexe (facultatif)</label><select id="f-sexe" name="sexe">' + options([{ v: '', l: 'Non précisé' }, { v: 'F', l: 'Fille' }, { v: 'M', l: 'Garçon' }], e ? e.sexe || '' : '') + '</select></div>';
+    const tuteurNom = e ? (e.tuteurNom || '') : ''; const tuteurTel = e ? (e.tuteurTelephone || e.telephone || '') : '';
+    html += '<div class="form-row"><div class="field"><label for="f-tuteur">Nom du tuteur</label><input id="f-tuteur" type="text" name="tuteurNom" value="' + esc(tuteurNom) + '" placeholder="Ex. : M. NKOUNKOU" autocomplete="off"></div><div class="field"><label for="f-tel">Téléphone du tuteur</label><input id="f-tel" type="tel" name="tuteurTelephone" value="' + esc(tuteurTel) + '" placeholder="06 …" inputmode="tel"></div></div>';
+    html += '<div class="form-row"><div class="field"><label for="f-date">Date d\'inscription</label><input id="f-date" type="date" name="dateInscription" value="' + esc(e ? e.dateInscription : C.todayISO()) + '"></div><div class="field"><label for="f-sexe">Sexe (facultatif)</label><select id="f-sexe" name="sexe">' + options([{ v: '', l: 'Non précisé' }, { v: 'F', l: 'Fille' }, { v: 'M', l: 'Garçon' }], e ? e.sexe || '' : '') + '</select></div></div>';
     if (isNew) {
       html += '<div class="divider"></div><div class="field"><label for="f-verse">Montant versé pour l\'inscription</label><div class="input-group"><input id="f-verse" type="number" inputmode="numeric" min="0" step="100" name="montantInscription" value="' + (due !== null ? due : 0) + '"><span class="suffix">FCFA</span></div><div class="hint">' + (due !== null ? 'Frais d\'inscription prévus pour ' + esc(cls.nom) + ' : ' + C.formatFCFA(due) + '.' : 'Les frais d\'inscription de cette classe ne sont pas encore définis dans Réglages.') + ' Laissez 0 si aucun versement aujourd\'hui.</div></div>';
       html += '<div class="field"><label for="f-moyen">Moyen de paiement</label><select id="f-moyen" name="moyenInscription">' + options(MOYENS, 'espèces') + '</select></div>';
@@ -528,7 +572,7 @@
   function periodOptions(student, selected) {
     const start = C.monthKey(student.dateInscription || C.todayISO()); const now = new Date(); const cur = C.monthKey(now);
     const nd = new Date(now.getFullYear(), now.getMonth() + 1, 1, 12); const next = C.monthKey(nd);
-    let list = C.monthsBetween(start, next); if (!list.length) list = [cur]; if (!list.includes(cur)) list.push(cur); list = Array.from(new Set(list)).sort();
+    let list = C.monthsBetween(start, next); if (!list.length) list = [cur]; if (selected) list.push(selected); if (!list.includes(cur)) list.push(cur); list = Array.from(new Set(list)).sort();
     return options(list.map(m => ({ v: m, l: C.monthLabel(m) })), selected || (list.includes(cur) ? cur : list[list.length - 1]));
   }
   function suggestedPayment(student, type, period) {
@@ -543,8 +587,7 @@
     const sid = opts.studentId || (students[0] && students[0].id);
     const student = state.eleves.find(e => e.id === sid) || students[0];
     const type = opts.type || 'mensualite';
-    const cur = C.monthKey(); const periods = periodOptions(student, cur);
-    const periodMatch = periods.match(/value="([^"]+)" selected/); const period = periodMatch ? periodMatch[1] : cur;
+    const cur = C.monthKey(); const period = opts.period || cur; const periods = periodOptions(student, period);
     const amount = suggestedPayment(student, type, period);
     let html = modalHead('Encaisser un paiement', 'Le solde de l\'élève se met à jour automatiquement.');
     html += '<form data-form="payment">';
@@ -609,14 +652,15 @@
     if (!nom || !prenom) { toast('Le nom et le prénom sont obligatoires.', true); return; }
     const now = new Date().toISOString();
     if (!id) {
-      const e = { id: C.uid('el'), nom, prenom, sexe: fd.get('sexe') || '', telephone: String(fd.get('telephone') || '').trim(), classeId: fd.get('classeId'), dateInscription: fd.get('dateInscription') || C.todayISO(), statut: fd.get('statut') || 'en_attente', createdAt: now };
+      const tuteurNom = String(fd.get('tuteurNom') || '').trim(), tuteurTel = String(fd.get('tuteurTelephone') || '').trim();
+      const e = { id: C.uid('el'), nom, prenom, sexe: fd.get('sexe') || '', telephone: tuteurTel, tuteurNom, tuteurTelephone: tuteurTel, classeId: fd.get('classeId'), dateInscription: fd.get('dateInscription') || C.todayISO(), statut: fd.get('statut') || 'en_attente', createdAt: now };
       state.eleves.push(e);
       const verse = numVal(fd.get('montantInscription'));
       if (isFinite(verse) && verse > 0) state.paiements.push({ id: C.uid('pay'), eleveId: e.id, type: 'inscription', periode: null, montant: verse, date: e.dateInscription, moyen: fd.get('moyenInscription') || 'espèces', note: 'Versement à l\'inscription', createdAt: now });
       closeModal(); ui.tab = 'eleves'; ui.selectedStudentId = e.id; renderView(); persist('Inscription enregistrée'); window.scrollTo(0, 0);
     } else {
       const e = state.eleves.find(x => x.id === id); if (!e) return;
-      e.nom = nom; e.prenom = prenom; e.sexe = fd.get('sexe') || ''; e.telephone = String(fd.get('telephone') || '').trim(); e.classeId = fd.get('classeId'); e.dateInscription = fd.get('dateInscription') || e.dateInscription;
+      e.nom = nom; e.prenom = prenom; e.sexe = fd.get('sexe') || ''; e.tuteurNom = String(fd.get('tuteurNom') || '').trim(); e.tuteurTelephone = String(fd.get('tuteurTelephone') || '').trim(); e.telephone = e.tuteurTelephone; e.classeId = fd.get('classeId'); e.dateInscription = fd.get('dateInscription') || e.dateInscription;
       const newStatut = fd.get('statut'); if (newStatut !== e.statut) { e.statut = newStatut; if (newStatut === 'sorti') e.dateSortie = C.todayISO(); else delete e.dateSortie; }
       e.updatedAt = now; closeModal(); renderView(); persist('Fiche modifiée');
     }
@@ -688,6 +732,7 @@
     if (a === 'add-expense') { openExpense(); return; }
     if (a === 'add-income') { openIncome(); return; }
     if (a === 'argent-tab') { ui.argentTab = el.dataset.value; renderView(); return; }
+    if (a === 'suivi-pay') { openPayment({ studentId: id, type: 'mensualite', period: el.dataset.period || ui.suiviMois || C.monthKey() }); return; }
     if (a === 'delete-payment') { if (!window.confirm('Supprimer ce paiement ? Les soldes seront recalculés.')) return; state.paiements = state.paiements.filter(p => p.id !== id); renderView(); persist('Paiement supprimé'); return; }
     if (a === 'delete-expense') { if (!window.confirm('Supprimer cette dépense ?')) return; state.depenses = state.depenses.filter(d => d.id !== id); renderView(); persist('Dépense supprimée'); return; }
     if (a === 'delete-income') { if (!window.confirm('Supprimer cette entrée ?')) return; state.entreesDiverses = state.entreesDiverses.filter(x => x.id !== id); renderView(); persist('Entrée supprimée'); return; }
@@ -700,6 +745,7 @@
 
   app.addEventListener('change', ev => {
     const t = ev.target;
+    if (t.id === 'suivi-mois') { ui.suiviMois = t.value || ''; ui.argentTab = 'paiements'; renderView(); return; }
     if (t.id === 'appel-date' || t.id === 'appel-classe') {
       const newDate = t.id === 'appel-date' ? (t.value || C.todayISO()) : ui.appelDate;
       const newClasse = t.id === 'appel-classe' ? t.value : ui.appelClasse;
@@ -729,7 +775,7 @@
   }
 
   // Enregistrement du service worker pour l'installation sur l'écran d'accueil
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=7').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=8').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
 
   init();
 })();
