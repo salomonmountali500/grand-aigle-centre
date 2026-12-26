@@ -4,7 +4,7 @@
   const C = window.GACore, V = window.GAVault;
   const ROLE = 'proprietaire', SESSION_KEY = 'ga_proprietaire_key';
   const app = document.getElementById('app');
-  let state = null, vault = null, dataKeyB64 = null, refreshedAt = null, refreshTimer = null, lockedShown = false;
+  let state = null, vault = null, dataKeyB64 = null, refreshedAt = null, refreshTimer = null, lockedShown = false, refreshBusy = false;
   const JOURNAL_KEY = 'ga_owner_journal_seen';
 
   const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,7 +79,7 @@
   }
   function startWatch() {
     if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 60000);
+    refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 15000);
   }
   function afterLogin() {
     refreshedAt = new Date();
@@ -93,6 +93,8 @@
   }
   function renderView() { const v = document.getElementById('view'); if (v) v.innerHTML = dashboardHtml(); }
   async function refresh(manual) {
+    if (refreshBusy) return;
+    refreshBusy = true;
     try {
       const fresh = await V.fetchVault(); vault = fresh;
       if (fresh.lock && fresh.lock.locked) { renderLocked(); if (manual) toast('Applications bloquées. Contactez le docteur Salomon.', true); return; }
@@ -100,6 +102,7 @@
       const o = await V.unlockWithDataKey(fresh, dataKeyB64);
       state = C.migrate(o.state); refreshedAt = new Date(); if (lockedShown) renderShell(); else renderView(); if (manual) toast('Tableau de bord actualisé.');
     } catch (e) { if (manual) toast('Actualisation impossible. Vérifiez Internet.', true); }
+    finally { refreshBusy = false; }
   }
   app.addEventListener('click', ev => {
     const el = ev.target.closest('[data-action]'); if (!el) return;
@@ -108,6 +111,12 @@
     if (el.dataset.action === 'journal-read') { try { localStorage.setItem(JOURNAL_KEY, String(Date.now())); } catch (e) {} renderView(); toast('Journal marqué comme lu.'); }
     if (el.dataset.action === 'logout') { sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; renderLogin(); }
   });
+
+  if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && dataKeyB64) refresh(false); });
+  window.addEventListener('focus', () => { if (dataKeyB64) refresh(false); });
+  window.addEventListener('online', () => { if (dataKeyB64) refresh(false); });
+  window.addEventListener('storage', ev => { if (ev && ev.key === 'ga_sync_ts' && dataKeyB64) refresh(false); });
+  window.addEventListener('pageshow', () => { if (dataKeyB64) refresh(false); });
 
   function compact(n) { n = Number(n || 0); if (Math.abs(n) >= 1000000) return (n / 1000000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M'; if (Math.abs(n) >= 1000) return Math.round(n / 1000) + ' k'; return String(Math.round(n)); }
   function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; const step = m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10; return step * p; }
@@ -269,6 +278,6 @@
     return h;
   }
 
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=6').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=7').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
   init();
 })();
