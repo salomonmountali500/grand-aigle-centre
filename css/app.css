@@ -182,3 +182,6 @@ textarea{min-height:78px;resize:vertical}
 .spinner.blue{border-color:var(--sky);border-top-color:var(--blue)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+
+/* Installation de l'application sur le téléphone */
+.install-box{border:1px solid #CFE1F3;background:#F4F9FE;border-radius:14px;padding:12px;margin-top:14px}.install-box .btn{margin-top:2px}.install-help-show{color:#0B5FA5!important;font-weight:700}
