@@ -83,6 +83,31 @@
 
   const loadingHtml = '<div class="loading-screen"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="spinner"></div><div style="font-weight:700">Ouverture de l\'espace gestionnaire…</div></div>';
 
+  let installPrompt = null;
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  function updateInstallUI() {
+    const hide = standalone();
+    document.querySelectorAll('[data-install-block], [data-action="install"]').forEach(b => { b.style.display = hide ? 'none' : ''; });
+  }
+  async function doInstall() {
+    if (installPrompt) {
+      installPrompt.prompt();
+      let choice = null; try { choice = await installPrompt.userChoice; } catch (e) {}
+      installPrompt = null; updateInstallUI();
+      if (choice && choice.outcome === 'accepted') toast('Installation lancée.');
+      return;
+    }
+    const help = document.getElementById('install-help');
+    if (help) { help.classList.add('install-help-show'); help.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    toast("Menu ⋮ de Chrome puis « Ajouter à l'écran d'accueil ».");
+  }
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; updateInstallUI(); });
+  window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallUI(); toast('Aigle Gestion est installée sur le téléphone.'); });
+
+  function installBlockHtml() {
+    return '<div class="install-box" data-install-block><div class="small bold">Installer Aigle Gestion sur le téléphone</div><div class="tiny muted" style="margin:4px 0 10px">Ajoutez l\'application à l\'écran d\'accueil pour retrouver le centre en un geste.</div><button type="button" class="btn btn-soft btn-block" data-action="install">Installer Aigle Gestion</button><div class="tiny muted" id="install-help" style="margin-top:8px">Si le bouton ne réagit pas : ouvrez le menu ⋮ de Chrome, puis « Ajouter à l\'écran d\'accueil ».</div></div>';
+  }
+
   async function init() {
     app.innerHTML = loadingHtml;
     try {
@@ -107,8 +132,9 @@
       '<div class="auth-card"><h2>Connexion</h2><p class="sub">Saisissez votre code de gestionnaire pour accéder aux inscriptions, aux appels et aux paiements.</p>' +
       '<form id="login-form" data-form="login" novalidate><div class="field"><label for="code">Code gestionnaire</label><input id="code" class="code-input" type="password" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="AIGLE-GEST-••••••••" required></div>' +
       '<div id="login-error" class="alert error"' + (error ? '' : ' style="display:none"') + '>' + esc(error || '') + '</div>' +
-      '<button class="btn btn-primary btn-block" id="login-btn" type="submit">Entrer</button></form></div>' +
+      '<button class="btn btn-primary btn-block" id="login-btn" type="submit">Entrer</button></form>' + installBlockHtml() + '</div>' +
       '<div class="auth-foot">Créé par docteur Salomon – 06 872 42 25</div></div></div>';
+    updateInstallUI();
     const form = document.getElementById('login-form'), input = document.getElementById('code'), btn = document.getElementById('login-btn'), err = document.getElementById('login-error');
     setTimeout(() => { try { input.focus(); } catch (e) {} }, 150);
     form.addEventListener('submit', async ev => {
@@ -140,12 +166,14 @@
     app.innerHTML = '<header class="app-header"><div class="app-header-inner">' +
       '<img src="../assets/logo.png" alt="Le Grand Aigle"><div class="app-title"><strong>Le Grand Aigle</strong><span>Espace gestionnaire</span></div><div class="header-spacer"></div>' +
       '<span id="save-pill" class="save-pill"><i class="dot"></i><span>À jour</span></span>' +
+      '<button class="icon-btn" data-action="install" title="Installer Aigle Gestion" aria-label="Installer Aigle Gestion">' + icon('download') + '</button>' +
       '<button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header>' +
       '<main class="app-main" id="view"></main>' +
       '<nav class="bottom-nav" aria-label="Navigation principale">' +
       navBtn('accueil', 'home', 'Accueil') + navBtn('eleves', 'users', 'Élèves') + navBtn('appel', 'check', 'Appel') + navBtn('argent', 'wallet', 'Argent') + navBtn('reglages', 'settings', 'Réglages') +
       '</nav><div id="modal-root"></div>';
     renderView();
+    updateInstallUI();
   }
   function navBtn(tab, ic, label) { return '<button class="nav-btn' + (ui.tab === tab ? ' active' : '') + '" data-tab="' + tab + '"><span class="nav-ico">' + icon(ic) + '</span>' + label + '</button>'; }
 
@@ -560,6 +588,7 @@
     if (el.dataset.filter) { ui.elevesFilter = el.dataset.filter; renderView(); return; }
     if (el.dataset.student && !el.dataset.action) { ui.selectedStudentId = el.dataset.student; ui.tab = 'eleves'; renderView(); window.scrollTo(0, 0); return; }
     const a = el.dataset.action, id = el.dataset.id;
+    if (a === 'install') { doInstall(); return; }
     if (a === 'logout') { if (ui.appelDirty && !window.confirm('L\'appel en cours n\'est pas enregistré. Se déconnecter quand même ?')) return; sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; ui.selectedStudentId = null; ui.appelDraft = null; ui.modal = null; renderLogin(); return; }
     if (a === 'go-settings') { goTab('reglages'); return; }
     if (a === 'close-modal') { closeModal(); return; }
