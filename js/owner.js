@@ -48,9 +48,11 @@
     app.innerHTML = loadingHtml;
     try {
       vault = await V.fetchVault();
+      if (isLocked()) { renderLocked(); startWatch(); return; }
       const stored = sessionStorage.getItem(SESSION_KEY);
       if (stored) { try { const o = await V.unlockWithDataKey(vault, stored); state = C.migrate(o.state); dataKeyB64 = stored; afterLogin(); return; } catch (e) { sessionStorage.removeItem(SESSION_KEY); } }
       renderLogin();
+      startWatch();
     } catch (e) { renderLogin(e.message === 'reseau' ? 'Connexion Internet nécessaire pour consulter le tableau de bord.' : 'La base du centre ne répond pas pour le moment.'); }
   }
   function installBlockHtml() {
@@ -75,11 +77,14 @@
     lockedShown = true;
     app.innerHTML = '<div class="auth-screen"><div class="auth-wrap"><div class="auth-brand"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="kicker">Centre d\'encadrement d\'excellence</div><h1>Le Grand Aigle</h1><p>Tableau de bord du propriétaire</p></div><div class="auth-card center"><h2>Applications bloquées</h2><p class="sub">L\'accès au centre est momentanément suspendu par le créateur de l\'application.</p><div class="alert warn"><strong>Veuillez contacter le docteur Salomon – 06 872 42 25.</strong></div><button class="btn btn-primary btn-block" type="button" data-action="refresh">Actualiser</button></div></div></div>';
   }
+  function startWatch() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 60000);
+  }
   function afterLogin() {
     refreshedAt = new Date();
     if (isLocked()) renderLocked(); else renderShell();
-    if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 60000);
+    startWatch();
   }
   function renderShell() {
     lockedShown = false;
@@ -91,6 +96,7 @@
     try {
       const fresh = await V.fetchVault(); vault = fresh;
       if (fresh.lock && fresh.lock.locked) { renderLocked(); if (manual) toast('Applications bloquées. Contactez le docteur Salomon.', true); return; }
+      if (!dataKeyB64) { if (lockedShown) { lockedShown = false; renderLogin(); } return; }
       const o = await V.unlockWithDataKey(fresh, dataKeyB64);
       state = C.migrate(o.state); refreshedAt = new Date(); if (lockedShown) renderShell(); else renderView(); if (manual) toast('Tableau de bord actualisé.');
     } catch (e) { if (manual) toast('Actualisation impossible. Vérifiez Internet.', true); }
@@ -100,7 +106,7 @@
     if (el.dataset.action === 'install') doInstall();
     if (el.dataset.action === 'refresh') refresh(true);
     if (el.dataset.action === 'journal-read') { try { localStorage.setItem(JOURNAL_KEY, String(Date.now())); } catch (e) {} renderView(); toast('Journal marqué comme lu.'); }
-    if (el.dataset.action === 'logout') { clearInterval(refreshTimer); sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; renderLogin(); }
+    if (el.dataset.action === 'logout') { sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; renderLogin(); }
   });
 
   function compact(n) { n = Number(n || 0); if (Math.abs(n) >= 1000000) return (n / 1000000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M'; if (Math.abs(n) >= 1000) return Math.round(n / 1000) + ' k'; return String(Math.round(n)); }
@@ -229,6 +235,6 @@
     return h;
   }
 
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=4').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=5').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
   init();
 })();
