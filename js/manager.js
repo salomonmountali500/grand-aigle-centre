@@ -108,6 +108,10 @@
     return '<div class="install-box" data-install-block><div class="small bold">Installer Aigle Gestion sur le téléphone</div><div class="tiny muted" style="margin:4px 0 10px">Ajoutez l\'application à l\'écran d\'accueil pour retrouver le centre en un geste.</div><button type="button" class="btn btn-soft btn-block" data-action="install">Installer Aigle Gestion</button><div class="tiny muted" id="install-help" style="margin-top:8px">Si le bouton ne réagit pas : ouvrez le menu ⋮ de Chrome, puis « Ajouter à l\'écran d\'accueil ».</div></div>';
   }
 
+  function installBannerHtml() {
+    return '<div class="install-banner-wrap" data-install-block><div class="install-box install-banner"><div class="install-banner-text"><div class="small bold">Installer Aigle Gestion sur le téléphone</div><div class="tiny muted">Ajoutez l\'application à l\'écran d\'accueil pour la retrouver en un geste.</div></div><button type="button" class="btn btn-soft" data-action="install">Installer l\'application</button></div></div>';
+  }
+
   async function init() {
     app.innerHTML = loadingHtml;
     try {
@@ -167,7 +171,7 @@
       '<img src="../assets/logo.png" alt="Le Grand Aigle"><div class="app-title"><strong>Le Grand Aigle</strong><span>Espace gestionnaire</span></div><div class="header-spacer"></div>' +
       '<span id="save-pill" class="save-pill"><i class="dot"></i><span>À jour</span></span>' +
       '<button class="icon-btn" data-action="install" title="Installer Aigle Gestion" aria-label="Installer Aigle Gestion">' + icon('download') + '</button>' +
-      '<button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header>' +
+      '<button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header>' + installBannerHtml() +
       '<main class="app-main" id="view"></main>' +
       '<nav class="bottom-nav" aria-label="Navigation principale">' +
       navBtn('accueil', 'home', 'Accueil') + navBtn('eleves', 'users', 'Élèves') + navBtn('appel', 'check', 'Appel') + navBtn('argent', 'wallet', 'Argent') + navBtn('reglages', 'settings', 'Réglages') +
@@ -649,7 +653,7 @@
   }
 
   // Enregistrement du service worker pour l'installation sur l'écran d'accueil
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=3').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
 
   init();
 })();
