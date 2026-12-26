@@ -178,6 +178,38 @@
     return h + '</div>';
   }
 
+  function ownerStudentsHtml(month) {
+    const monthShort = C.monthLabel(month, true);
+    const all = (state.eleves || []).filter(e => e.statut !== 'sorti');
+    const activeCount = all.filter(e => e.statut === 'inscrit').length;
+    let h = '<div class="sec-head"><h2>Élèves par classe et paiements</h2><span class="badge info">' + activeCount + ' inscrit' + (activeCount > 1 ? 's' : '') + '</span></div>';
+    h += '<div class="small muted" style="margin:0 2px 10px">Situation de <strong>' + esc(monthShort) + '</strong> : chaque élève est rangé sous sa classe, avec la mention <span class="badge ok">Payé</span> <span class="badge warn">Partiel</span> <span class="badge bad">Non payé</span>.</div>';
+    if (!all.length) { h += '<div class="card tight"><div class="muted small center" style="padding:8px">Aucun élève enregistré pour le moment. Les noms apparaîtront ici dès les premières inscriptions.</div></div>'; return h; }
+    C.sortedClasses(state).forEach(cls => {
+      const list = C.sortedStudents(all.filter(e => e.classeId === cls.id));
+      let paid = 0, partial = 0, unpaid = 0, pending = 0, undef = 0;
+      const rows = list.map(e => {
+        let badge = '', detail = '';
+        if (e.statut === 'en_attente') { pending++; badge = '<span class="badge neutral">En attente</span>'; detail = 'Inscription à valider par le gestionnaire'; }
+        else {
+          const f = C.studentFinancials(e, state, month), m = f.current;
+          if (!m) { badge = '<span class="badge neutral">À venir</span>'; detail = 'Scolarité à partir de ' + C.monthLabel(C.monthKey(e.dateInscription || C.todayISO())); }
+          else if (m.status === 'paye') { paid++; badge = '<span class="badge ok">Payé</span>'; detail = m.due > 0 ? monthShort + ' réglé : ' + C.formatFCFA(m.paid) : 'Aucun frais mensuel à payer'; }
+          else if (m.status === 'partiel') { partial++; badge = '<span class="badge warn">Partiel</span>'; detail = C.formatFCFA(m.paid) + ' sur ' + C.formatFCFA(m.due) + ' · reste ' + C.formatFCFA(m.outstanding); }
+          else if (m.status === 'impaye') { unpaid++; badge = '<span class="badge bad">Non payé</span>'; detail = monthShort + ' à payer : ' + C.formatFCFA(m.due); }
+          else { undef++; badge = '<span class="badge neutral">Frais à définir</span>'; detail = 'Mensualité non définie par le gestionnaire'; }
+        }
+        return '<div class="list-line"><div class="avatar" style="width:38px;height:38px;font-size:.78rem">' + esc(C.initials(e)) + '</div><div class="grow"><div class="small bold truncate">' + esc(C.fullName(e)) + '</div><div class="tiny muted">' + detail + '</div></div><div>' + badge + '</div></div>';
+      }).join('');
+      const bits = []; if (paid) bits.push(paid + ' payé' + (paid > 1 ? 's' : '')); if (partial) bits.push(partial + ' partiel' + (partial > 1 ? 's' : '')); if (unpaid) bits.push(unpaid + ' non payé' + (unpaid > 1 ? 's' : '')); if (undef) bits.push(undef + ' frais à définir'); if (pending) bits.push(pending + ' en attente');
+      h += '<div class="card tight"><div class="row between mb8"><strong>' + esc(cls.nom) + '</strong><span class="badge ' + ((unpaid + partial) ? 'warn' : (paid && paid === list.length ? 'ok' : 'info')) + '">' + list.length + ' élève' + (list.length > 1 ? 's' : '') + '</span></div>';
+      if (!list.length) h += '<div class="muted small center" style="padding:2px 0">Aucun élève inscrit dans cette classe.</div>';
+      else { if (bits.length) h += '<div class="tiny muted mb8">' + bits.join(' · ') + '</div>'; h += rows; }
+      h += '</div>';
+    });
+    return h;
+  }
+
   function dashboardHtml() {
     if (!state) return '';
     const now = refreshedAt || new Date(), today = C.todayISO(now), month = C.monthKey(now);
@@ -226,6 +258,8 @@
     byClass.forEach(r => { h += '<tr><td class="bold">' + esc(r.classe.nom) + '</td><td>' + r.effectif + '</td><td>' + (r.attendu ? C.formatFCFA(r.attendu) : '—') + '</td><td class="amount-in">' + C.formatFCFA(r.encaisse) + '</td><td class="' + (r.reste > 0 ? 'amount-out' : '') + '">' + (r.reste > 0 ? C.formatFCFA(r.reste) : '—') + '</td></tr>'; });
     h += '</tbody></table></div></div>';
 
+    h += ownerStudentsHtml(month);
+
     h += '<div class="sec-head"><h2>Dernières opérations</h2></div><div class="card tight">';
     if (!ops.length) h += '<div class="muted small center" style="padding:8px">Aucun mouvement enregistré pour le moment.</div>';
     else h += ops.map(op => '<div class="list-line"><div class="mini-ico ' + (op.kind === 'entree' ? 'in' : 'out') + '">' + icon(op.kind === 'entree' ? 'money' : 'receipt') + '</div><div class="grow"><div class="small bold truncate">' + esc(op.libelle) + '</div><div class="tiny muted">' + C.formatDateShort(op.date) + '</div></div><div class="' + (op.kind === 'entree' ? 'amount-in' : 'amount-out') + '">' + (op.kind === 'entree' ? '+' : '−') + ' ' + C.formatFCFA(Math.abs(op.montant)) + '</div></div>').join('');
@@ -235,6 +269,6 @@
     return h;
   }
 
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=5').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=6').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
   init();
 })();
