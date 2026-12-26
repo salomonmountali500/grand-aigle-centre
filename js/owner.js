@@ -1,0 +1,174 @@
+/* Le Grand Aigle — tableau de bord du propriétaire (lecture seule) */
+(function () {
+  'use strict';
+  const C = window.GACore, V = window.GAVault;
+  const ROLE = 'proprietaire', SESSION_KEY = 'ga_proprietaire_key';
+  const app = document.getElementById('app');
+  let state = null, vault = null, dataKeyB64 = null, refreshedAt = null, refreshTimer = null;
+
+  const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ICONS = {
+    refresh: '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'
+  };
+  const icon = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
+  function toast(msg, isError) { let el = document.getElementById('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; document.body.appendChild(el); } el.textContent = msg; el.className = 'toast show' + (isError ? ' error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => { el.className = 'toast' + (isError ? ' error' : ''); }, 3000); }
+  const loadingHtml = '<div class="loading-screen"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="spinner"></div><div style="font-weight:700">Ouverture du tableau de bord…</div></div>';
+
+  async function init() {
+    app.innerHTML = loadingHtml;
+    try {
+      vault = await V.fetchVault();
+      const stored = sessionStorage.getItem(SESSION_KEY);
+      if (stored) { try { const o = await V.unlockWithDataKey(vault, stored); state = C.migrate(o.state); dataKeyB64 = stored; afterLogin(); return; } catch (e) { sessionStorage.removeItem(SESSION_KEY); } }
+      renderLogin();
+    } catch (e) { renderLogin(e.message === 'reseau' ? 'Connexion Internet nécessaire pour consulter le tableau de bord.' : 'La base du centre ne répond pas pour le moment.'); }
+  }
+  function renderLogin(error) {
+    app.innerHTML = '<div class="auth-screen"><div class="auth-wrap"><div class="auth-brand"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="kicker">Centre d\'encadrement d\'excellence</div><h1>Le Grand Aigle</h1><p>Tableau de bord du propriétaire</p></div>' +
+      '<div class="auth-card"><h2>Accès propriétaire</h2><p class="sub">Saisissez votre code personnel pour consulter la situation du centre en temps réel. Cet espace est en lecture seule.</p><form id="owner-login" novalidate><div class="field"><label for="owner-code">Code propriétaire</label><input id="owner-code" class="code-input" type="password" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="AIGLE-PROP-••••••••" required></div><div id="owner-error" class="alert error"' + (error ? '' : ' style="display:none"') + '>' + esc(error || '') + '</div><button class="btn btn-primary btn-block" id="owner-btn" type="submit">Consulter le tableau de bord</button></form></div><div class="auth-foot">Créé par docteur Salomon – 06 872 42 25</div></div></div>';
+    const form = document.getElementById('owner-login'), input = document.getElementById('owner-code'), btn = document.getElementById('owner-btn'), err = document.getElementById('owner-error');
+    setTimeout(() => { try { input.focus(); } catch (e) {} }, 150);
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault(); const code = C.normalizeCode(input.value);
+      if (!code) { err.textContent = 'Veuillez saisir votre code.'; err.style.display = 'block'; return; }
+      btn.disabled = true; btn.textContent = 'Vérification…'; err.style.display = 'none';
+      try { if (!vault) vault = await V.fetchVault(); const o = await V.unlockVault(vault, code, ROLE); state = C.migrate(o.state); dataKeyB64 = o.dataKeyB64; sessionStorage.setItem(SESSION_KEY, dataKeyB64); afterLogin(); }
+      catch (e) { err.textContent = e.message === 'reseau' ? 'Connexion Internet nécessaire. Vérifiez votre réseau.' : 'Code incorrect. Vérifiez-le et réessayez.'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Consulter le tableau de bord'; input.select(); }
+    });
+  }
+  function afterLogin() {
+    refreshedAt = new Date();
+    renderShell();
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 60000);
+  }
+  function renderShell() {
+    app.innerHTML = '<header class="app-header"><div class="app-header-inner"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="app-title"><strong>Le Grand Aigle</strong><span>Tableau de bord · Propriétaire</span></div><div class="header-spacer"></div><button class="icon-btn" data-action="refresh" title="Actualiser" aria-label="Actualiser">' + icon('refresh') + '</button><button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header><main class="app-main" id="view">' + dashboardHtml() + '</main><div id="modal-root"></div>';
+  }
+  function renderView() { const v = document.getElementById('view'); if (v) v.innerHTML = dashboardHtml(); }
+  async function refresh(manual) {
+    try {
+      const fresh = await V.fetchVault();
+      const o = await V.unlockWithDataKey(fresh, dataKeyB64);
+      vault = fresh; state = C.migrate(o.state); refreshedAt = new Date(); renderView(); if (manual) toast('Tableau de bord actualisé.');
+    } catch (e) { if (manual) toast('Actualisation impossible. Vérifiez Internet.', true); }
+  }
+  app.addEventListener('click', ev => {
+    const el = ev.target.closest('[data-action]'); if (!el) return;
+    if (el.dataset.action === 'refresh') refresh(true);
+    if (el.dataset.action === 'logout') { clearInterval(refreshTimer); sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; renderLogin(); }
+  });
+
+  function compact(n) { n = Number(n || 0); if (Math.abs(n) >= 1000000) return (n / 1000000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M'; if (Math.abs(n) >= 1000) return Math.round(n / 1000) + ' k'; return String(Math.round(n)); }
+  function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; const step = m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10; return step * p; }
+  function timeHM(d) { return d ? C.pad(d.getHours()) + ':' + C.pad(d.getMinutes()) : '—'; }
+
+  function financeChart(series) {
+    const W = 640, H = 232, L = 58, R = 12, T = 14, B = 38, pw = W - L - R, ph = H - T - B, base = T + ph;
+    const max = niceMax(Math.max(1, ...series.map(s => Math.max(s.recettes, s.depenses))));
+    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Recettes et dépenses des six derniers mois">';
+    for (let i = 0; i <= 2; i++) { const y = T + ph - (ph * i / 2); const val = max * i / 2; svg += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#E4EDF6" stroke-width="1"/><text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="12" fill="#718398">' + compact(val) + '</text>'; }
+    const gw = pw / series.length; const bw = Math.min(24, gw * 0.27); const gap = Math.min(7, gw * 0.08);
+    series.forEach((s, i) => {
+      const cx = L + gw * i + gw / 2;
+      const hr = Math.max(0, (s.recettes / max) * ph), hd = Math.max(0, (s.depenses / max) * ph);
+      svg += '<rect x="' + (cx - gap / 2 - bw) + '" y="' + (base - hr) + '" width="' + bw + '" height="' + hr + '" rx="4" fill="#1D7FD0"><title>' + s.label + ' — recettes ' + C.formatFCFA(s.recettes) + '</title></rect>';
+      svg += '<rect x="' + (cx + gap / 2) + '" y="' + (base - hd) + '" width="' + bw + '" height="' + hd + '" rx="4" fill="#D65A4A"><title>' + s.label + ' — dépenses ' + C.formatFCFA(s.depenses) + '</title></rect>';
+      svg += '<text x="' + cx + '" y="' + (H - 12) + '" text-anchor="middle" font-size="13" font-weight="600" fill="#5C6B7A">' + esc(s.label) + '</text>';
+    });
+    return svg + '</svg><div class="legend"><span><i style="background:#1D7FD0"></i>Recettes</span><span><i style="background:#D65A4A"></i>Dépenses</span></div>';
+  }
+  function attendanceChart(series) {
+    const W = 640, H = 232, L = 34, R = 12, T = 14, B = 38, pw = W - L - R, ph = H - T - B, base = T + ph;
+    const max = niceMax(Math.max(1, ...series.map(s => s.total)));
+    let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Présences et retards des quatorze derniers jours">';
+    for (let i = 0; i <= 2; i++) { const y = T + ph - (ph * i / 2); svg += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="#E4EDF6" stroke-width="1"/><text x="' + (L - 7) + '" y="' + (y + 4) + '" text-anchor="end" font-size="12" fill="#718398">' + Math.round(max * i / 2) + '</text>'; }
+    const gw = pw / series.length; const bw = Math.min(26, gw * 0.62);
+    series.forEach((s, i) => {
+      const cx = L + gw * i + gw / 2; let y = base;
+      const hOn = s.total ? (s.onTime / max) * ph : 0, hLate = s.total ? (s.late / max) * ph : 0, hAbs = s.total ? (s.absents / max) * ph : 0;
+      if (s.total) {
+        if (hOn > 0) { svg += '<rect x="' + (cx - bw / 2) + '" y="' + (y - hOn) + '" width="' + bw + '" height="' + hOn + '" rx="3" fill="#16855A"><title>' + C.formatDateShort(s.date) + ' — à l\'heure ' + s.onTime + '</title></rect>'; y -= hOn; }
+        if (hLate > 0) { svg += '<rect x="' + (cx - bw / 2) + '" y="' + (y - hLate) + '" width="' + bw + '" height="' + hLate + '" rx="3" fill="#E0A030"><title>' + C.formatDateShort(s.date) + ' — en retard ' + s.late + '</title></rect>'; y -= hLate; }
+        if (hAbs > 0) { svg += '<rect x="' + (cx - bw / 2) + '" y="' + (y - hAbs) + '" width="' + bw + '" height="' + hAbs + '" rx="3" fill="#E7B2AB"><title>' + C.formatDateShort(s.date) + ' — absents ' + s.absents + '</title></rect>'; y -= hAbs; }
+      } else { svg += '<rect x="' + (cx - bw / 2) + '" y="' + (base - 2) + '" width="' + bw + '" height="2" rx="1" fill="#DCE6F0"><title>' + C.formatDateShort(s.date) + ' — aucun appel</title></rect>'; }
+      if (i % 2 === 0 || i === series.length - 1) svg += '<text x="' + cx + '" y="' + (H - 12) + '" text-anchor="middle" font-size="12" font-weight="600" fill="#5C6B7A">' + s.jourNum + '</text>';
+    });
+    return svg + '</svg><div class="legend"><span><i style="background:#16855A"></i>À l\'heure</span><span><i style="background:#E0A030"></i>En retard</span><span><i style="background:#E7B2AB"></i>Absents</span></div>';
+  }
+  function donutChart(counts) {
+    const parts = [ { k: 'paye', label: 'Payé', color: '#16855A' }, { k: 'partiel', label: 'Partiel', color: '#E0A030' }, { k: 'impaye', label: 'Impayé', color: '#C94A3D' }, { k: 'non_defini', label: 'À définir', color: '#B8C4D0' } ];
+    const total = parts.reduce((s, p) => s + (counts[p.k] || 0), 0);
+    const r = 44, circ = 2 * Math.PI * r; let offset = 0;
+    let svg = '<svg viewBox="0 0 120 120" role="img" aria-label="Répartition des paiements du mois"><circle cx="60" cy="60" r="' + r + '" fill="none" stroke="#E9F1F8" stroke-width="15"/>';
+    if (total) parts.forEach(p => { const v = counts[p.k] || 0; if (!v) return; const len = circ * v / total; svg += '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="' + p.color + '" stroke-width="15" stroke-dasharray="' + len + ' ' + (circ - len) + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 60 60)"><title>' + p.label + ' : ' + v + '</title></circle>'; offset += len; });
+    svg += '<text x="60" y="56" text-anchor="middle" font-size="22" font-weight="800" fill="#0B2C4D">' + (total ? Math.round((counts.paye || 0) / total * 100) + '%' : '—') + '</text><text x="60" y="73" text-anchor="middle" font-size="10" font-weight="700" fill="#718398">PAYÉ</text></svg>';
+    let legend = '<div class="donut-legend">' + parts.map(p => '<div class="dl"><span><i style="background:' + p.color + '"></i>' + p.label + '</span><strong>' + (counts[p.k] || 0) + ' élève' + ((counts[p.k] || 0) > 1 ? 's' : '') + '</strong></div>').join('');
+    if (!total) legend += '<div class="small muted mt8">Aucun élève inscrit pour le moment.</div>';
+    return '<div class="donut-wrap">' + svg + legend + '</div>';
+  }
+
+  function dashboardHtml() {
+    if (!state) return '';
+    const now = refreshedAt || new Date(), today = C.todayISO(now), month = C.monthKey(now);
+    const fin = C.financeOverview(state, now), active = C.activeStudents(state), pending = state.eleves.filter(e => e.statut === 'en_attente').length;
+    const imp = C.impayes(state, month), impTotal = imp.reduce((s, x) => s + x.total, 0);
+    const counts = C.paymentStatusCounts(state, month);
+    const d30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29, 12); const st30 = C.attendanceStats(state, { from: C.todayISO(d30), to: today });
+    const todayStats = C.attendanceStats(state, { from: today, to: today });
+    const series6 = C.monthlyFinanceSeries(state, 6, now); const series14 = C.dailyAttendanceSeries(state, { days: 14, now });
+    const byClass = C.financeParClasse(state, month); const ops = C.lastOperations(state, 8);
+    const anyFees = state.classes.some(c => C.isConfigured(c.fraisInscription) || C.isConfigured(c.mensualite));
+    const anyActivity = state.presences.length > 0 || state.paiements.length > 0 || state.depenses.length > 0;
+
+    let h = '<div class="hero-card"><div class="eyebrow">' + esc(C.formatDateLong(today)) + '</div><h1>Tableau de bord du centre</h1><p>Vision en temps réel · mis à jour à ' + timeHM(refreshedAt) + '</p><div class="hero-stats">' +
+      '<div class="hero-stat"><div class="lbl">Total encaissé</div><div class="val">' + C.formatFCFA(fin.totalEncaisse) + '</div></div>' +
+      '<div class="hero-stat"><div class="lbl">Total dépenses</div><div class="val">' + C.formatFCFA(fin.totalDepenses) + '</div></div>' +
+      '<div class="hero-stat"><div class="lbl">Solde disponible</div><div class="val">' + C.formatFCFA(fin.solde) + '</div></div>' +
+      '<div class="hero-stat"><div class="lbl">Recettes de ' + C.monthLabel(month, true) + '</div><div class="val">' + C.formatFCFA(fin.monthEncaisse) + '</div></div></div></div>';
+
+    if (!anyFees) h += '<div class="alert warn"><strong>Frais non encore définis :</strong> le gestionnaire doit saisir les frais d\'inscription et les mensualités dans l\'application. Les montants attendus et les impayés resteront à zéro jusque-là.</div>';
+    if (!anyActivity) h += '<div class="alert info">Le centre vient d\'ouvrir son espace numérique. Les indicateurs se rempliront dès les premières inscriptions, le premier appel et les premiers paiements.</div>';
+
+    h += '<div class="sec-head"><h2>Effectifs et ponctualité</h2></div><div class="stat-grid">' +
+      '<div class="stat blue"><div class="lbl">Élèves inscrits</div><div class="val">' + active.length + '</div><div class="hint">' + pending + ' en attente d\'inscription</div></div>' +
+      '<div class="stat"><div class="lbl">Présence · 30 jours</div><div class="val">' + C.formatPercent(st30.tauxPresence) + '</div><div class="hint">' + st30.presents + ' présents sur ' + st30.total + ' appels</div></div>' +
+      '<div class="stat good"><div class="lbl">À l\'heure</div><div class="val">' + C.formatPercent(st30.tauxPonctualite) + '</div><div class="hint">parmi les élèves présents</div></div>' +
+      '<div class="stat warn"><div class="lbl">Retard moyen</div><div class="val">' + C.formatMinutes(st30.retardMoyen) + '</div><div class="hint">' + st30.late + ' retard' + (st30.late > 1 ? 's' : '') + ' enregistré' + (st30.late > 1 ? 's' : '') + '</div></div></div>';
+
+    h += '<div class="dash-grid">';
+    h += '<div class="card span2"><div class="row between mb8"><h2>Recettes et dépenses</h2><span class="badge info">6 mois</span></div><div class="chart">' + financeChart(series6) + '</div></div>';
+    h += '<div class="card"><div class="row between mb8"><h2>Paiements de ' + C.monthLabel(month) + '</h2><span class="badge info">' + active.length + ' inscrit' + (active.length > 1 ? 's' : '') + '</span></div>' + donutChart(counts) + '</div>';
+    h += '<div class="card"><div class="row between mb8"><h2>Présences · 14 jours</h2>' + (todayStats.total ? '<span class="badge ok">Appel du jour fait</span>' : '<span class="badge neutral">Appel du jour à faire</span>') + '</div><div class="chart">' + attendanceChart(series14) + '</div></div>';
+    h += '</div>';
+
+    h += '<div class="sec-head"><h2>Élèves à relancer</h2><span class="badge ' + (imp.length ? 'bad' : 'ok') + '">' + imp.length + ' élève' + (imp.length > 1 ? 's' : '') + '</span></div><div class="card tight">';
+    if (!imp.length) h += '<div class="muted small center" style="padding:8px">' + (anyFees ? 'Aucun impayé enregistré. Tous les élèves sont à jour.' : 'Les frais n\'étant pas encore définis, aucun impayé n\'est calculé.') + '</div>';
+    else {
+      h += imp.slice(0, 20).map(x => { const detail = []; if (x.arrear > 0) detail.push('arriérés ' + C.formatFCFA(x.arrear)); if (x.current > 0) detail.push(C.monthLabel(month, true) + ' ' + C.formatFCFA(x.current)); if (x.registration > 0) detail.push('inscription ' + C.formatFCFA(x.registration)); return '<div class="list-line"><div class="avatar" style="width:38px;height:38px;font-size:.78rem">' + esc(C.initials(x.eleve)) + '</div><div class="grow"><div class="small bold truncate">' + esc(C.fullName(x.eleve)) + '</div><div class="tiny muted">' + esc(x.classe ? x.classe.nom : '') + ' · ' + esc(detail.join(' · ')) + '</div></div><div class="amount-out">' + C.formatFCFA(x.total) + '</div></div>'; }).join('');
+      if (imp.length > 20) h += '<div class="small muted center mt8">et ' + (imp.length - 20) + ' autre(s) élève(s) à relancer.</div>';
+    }
+    h += '</div>';
+
+    h += '<div class="sec-head"><h2>Recouvrement par classe</h2></div><div class="card tight"><div class="table-wrap"><table class="data-table"><thead><tr><th>Classe</th><th>Effectif</th><th>Attendu</th><th>Encaissé</th><th>Reste</th></tr></thead><tbody>';
+    byClass.forEach(r => { h += '<tr><td class="bold">' + esc(r.classe.nom) + '</td><td>' + r.effectif + '</td><td>' + (r.attendu ? C.formatFCFA(r.attendu) : '—') + '</td><td class="amount-in">' + C.formatFCFA(r.encaisse) + '</td><td class="' + (r.reste > 0 ? 'amount-out' : '') + '">' + (r.reste > 0 ? C.formatFCFA(r.reste) : '—') + '</td></tr>'; });
+    h += '</tbody></table></div></div>';
+
+    h += '<div class="sec-head"><h2>Dernières opérations</h2></div><div class="card tight">';
+    if (!ops.length) h += '<div class="muted small center" style="padding:8px">Aucun mouvement enregistré pour le moment.</div>';
+    else h += ops.map(op => '<div class="list-line"><div class="mini-ico ' + (op.kind === 'entree' ? 'in' : 'out') + '">' + icon(op.kind === 'entree' ? 'money' : 'receipt') + '</div><div class="grow"><div class="small bold truncate">' + esc(op.libelle) + '</div><div class="tiny muted">' + C.formatDateShort(op.date) + '</div></div><div class="' + (op.kind === 'entree' ? 'amount-in' : 'amount-out') + '">' + (op.kind === 'entree' ? '+' : '−') + ' ' + C.formatFCFA(Math.abs(op.montant)) + '</div></div>').join('');
+    h += '</div>';
+
+    h += '<div class="card tight center"><img src="../assets/logo.png" alt="" style="height:44px;margin:0 auto 6px"><div class="small muted">Centre d\'encadrement d\'Excellence Le Grand Aigle · ' + esc(state.meta.anneeScolaire) + '</div><div class="tiny muted mt8"> Consultation en lecture seule · Créé par docteur Salomon – 06 872 42 25</div></div>';
+    return h;
+  }
+
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {})); }
+  init();
+})();
