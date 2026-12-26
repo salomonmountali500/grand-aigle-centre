@@ -58,6 +58,49 @@
     el.innerHTML = '<i class="dot"></i><span>' + label + '</span>';
   }
 
+  let baseline = null;
+  const cloneState = s => JSON.parse(JSON.stringify(s));
+  function snapshotState(s) { const c = cloneState(s); delete c.journal; if (c.meta) delete c.meta.updatedAt; return c; }
+  const moneyLabel = v => C.isConfigured(v) ? C.formatFCFA(Number(v)) : 'non défini';
+  const statutLabel = v => v === 'inscrit' ? 'inscrit' : v === 'en_attente' ? 'en attente' : v === 'sorti' ? 'sorti' : String(v || '—');
+  function describeChanges(before, after, message) {
+    if (!before) return [];
+    const out = [], byId = a => { const m = {}; (a || []).forEach(x => { m[x.id] = x; }); return m; };
+    const bc = byId(before.classes), ac = byId(after.classes);
+    (after.classes || []).forEach(c => {
+      const p = bc[c.id]; if (!p) return;
+      if (p.heureLimite !== c.heureLimite) out.push(c.nom + ' : heure limite ' + (p.heureLimite || '—') + ' → ' + (c.heureLimite || '—'));
+      if (p.fraisInscription !== c.fraisInscription) out.push(c.nom + ' : frais d\'inscription ' + moneyLabel(p.fraisInscription) + ' → ' + moneyLabel(c.fraisInscription));
+      if (p.mensualite !== c.mensualite) out.push(c.nom + ' : mensualité ' + moneyLabel(p.mensualite) + ' → ' + moneyLabel(c.mensualite));
+    });
+    const be = byId(before.eleves), ae = byId(after.eleves), classNom = (s, id) => { const c = (s.classes || []).find(x => x.id === id); return c ? c.nom : '—'; };
+    (after.eleves || []).forEach(e => {
+      const p = be[e.id];
+      if (!p) { out.push('Élève ajouté : ' + C.fullName(e) + ' — ' + classNom(after, e.classeId) + (e.statut === 'en_attente' ? ' (en attente)' : '')); return; }
+      if (p.nom !== e.nom || p.prenom !== e.prenom) out.push('Identité modifiée : ' + C.fullName(p) + ' → ' + C.fullName(e));
+      if (p.classeId !== e.classeId) out.push(C.fullName(e) + ' : classe ' + classNom(before, p.classeId) + ' → ' + classNom(after, e.classeId));
+      if (p.statut !== e.statut) out.push(C.fullName(e) + ' : statut ' + statutLabel(p.statut) + ' → ' + statutLabel(e.statut));
+      if ((p.telephone || '') !== (e.telephone || '')) out.push(C.fullName(e) + ' : téléphone ' + (p.telephone || '—') + ' → ' + (e.telephone || '—'));
+    });
+    (before.eleves || []).forEach(e => { if (!ae[e.id]) out.push('Élève supprimé : ' + C.fullName(e)); });
+    const labelPayment = (p, s) => { const e = (s.eleves || []).find(x => x.id === p.eleveId); const t = p.type === 'inscription' ? 'frais d\'inscription' : p.type === 'mensualite' ? 'mensualité ' + C.monthLabel(p.periode, true) : (p.libelle || 'paiement'); return (e ? C.fullName(e) : 'Élève') + ' — ' + t + ' : ' + C.formatFCFA(p.montant); };
+    const bp = byId(before.paiements), ap = byId(after.paiements);
+    (after.paiements || []).forEach(p => { if (!bp[p.id]) out.push('Paiement ajouté : ' + labelPayment(p, after)); else if (JSON.stringify(bp[p.id]) !== JSON.stringify(p)) out.push('Paiement modifié : ' + labelPayment(p, after)); });
+    (before.paiements || []).forEach(p => { if (!ap[p.id]) out.push('Paiement supprimé : ' + labelPayment(p, before)); });
+    const bd = byId(before.depenses), ad = byId(after.depenses);
+    (after.depenses || []).forEach(d => { if (!bd[d.id]) out.push('Dépense ajoutée : ' + (d.libelle || d.categorie || 'Dépense') + ' — ' + C.formatFCFA(d.montant)); else if (JSON.stringify(bd[d.id]) !== JSON.stringify(d)) out.push('Dépense modifiée : ' + (d.libelle || d.categorie || 'Dépense') + ' — ' + C.formatFCFA(d.montant)); });
+    (before.depenses || []).forEach(d => { if (!ad[d.id]) out.push('Dépense supprimée : ' + (d.libelle || d.categorie || 'Dépense') + ' — ' + C.formatFCFA(d.montant)); });
+    const bi = byId(before.entreesDiverses), ai = byId(after.entreesDiverses);
+    (after.entreesDiverses || []).forEach(x => { if (!bi[x.id]) out.push('Entrée diverse ajoutée : ' + (x.libelle || 'Entrée') + ' — ' + C.formatFCFA(x.montant)); else if (JSON.stringify(bi[x.id]) !== JSON.stringify(x)) out.push('Entrée diverse modifiée : ' + (x.libelle || 'Entrée') + ' — ' + C.formatFCFA(x.montant)); });
+    (before.entreesDiverses || []).forEach(x => { if (!ai[x.id]) out.push('Entrée diverse supprimée : ' + (x.libelle || 'Entrée') + ' — ' + C.formatFCFA(x.montant)); });
+    const pg = s => { const g = {}; (s.presences || []).forEach(r => { const k = r.date + '|' + r.classeId; if (!g[k]) g[k] = { date: r.date, classeId: r.classeId, presents: 0, retards: 0, absents: 0 }; if (r.statut === 'absent') g[k].absents++; else { g[k].presents++; if (r.retard === true) g[k].retards++; } }); return g; };
+    const bpg = pg(before), apg = pg(after);
+    Object.keys(apg).forEach(k => { const a = apg[k], b = bpg[k]; if (!b || JSON.stringify(a) !== JSON.stringify(b)) out.push((b ? 'Appel modifié' : 'Appel enregistré') + ' du ' + C.formatDateShort(a.date) + ' — ' + classNom(after, a.classeId) + ' : ' + a.presents + ' présent(s), ' + a.retards + ' retard(s), ' + a.absents + ' absent(s)'); });
+    Object.keys(bpg).forEach(k => { if (!apg[k]) out.push('Appel supprimé du ' + C.formatDateShort(bpg[k].date) + ' — ' + classNom(before, bpg[k].classeId)); });
+    if (!out.length && message) out.push(message);
+    return out.slice(0, 12);
+  }
+
   let saveQueue = Promise.resolve();
   function persist(message) {
     saveQueue = saveQueue.then(doPersist, doPersist);
@@ -65,15 +108,25 @@
     async function doPersist() {
       if (!vault || !state || !dataKeyB64) return false;
       setSavePill('saving');
+      let auditId = null;
       try {
+        const changes = describeChanges(baseline, state, message);
+        if (changes.length) {
+          if (!Array.isArray(state.journal)) state.journal = [];
+          auditId = C.uid('log');
+          state.journal.unshift({ id: auditId, date: new Date().toISOString(), action: message || 'Modification enregistrée', auteur: 'Gestionnaire', changes: changes });
+          if (state.journal.length > 500) state.journal.length = 500;
+        }
         state.meta.updatedAt = new Date().toISOString();
         const next = await V.resealVault(vault, state, dataKeyB64);
         await V.saveVault(next);
         vault = next;
+        baseline = snapshotState(state);
         setSavePill('saved');
         if (message) toast(message);
         return true;
       } catch (e) {
+        if (auditId && Array.isArray(state.journal)) state.journal = state.journal.filter(x => x.id !== auditId);
         setSavePill('error');
         toast("Enregistrement impossible. Vérifiez Internet puis réessayez.", true);
         return false;
@@ -120,7 +173,7 @@
       if (stored) {
         try {
           const opened = await V.unlockWithDataKey(vault, stored);
-          state = C.migrate(opened.state); dataKeyB64 = stored;
+          state = C.migrate(opened.state); baseline = snapshotState(state); dataKeyB64 = stored;
           afterLogin(); return;
         } catch (e) { sessionStorage.removeItem(SESSION_KEY); }
       }
@@ -149,7 +202,7 @@
       try {
         if (!vault) vault = await V.fetchVault();
         const opened = await V.unlockVault(vault, code, ROLE);
-        state = C.migrate(opened.state); dataKeyB64 = opened.dataKeyB64;
+        state = C.migrate(opened.state); baseline = snapshotState(state); dataKeyB64 = opened.dataKeyB64;
         sessionStorage.setItem(SESSION_KEY, dataKeyB64);
         afterLogin();
       } catch (e) {
@@ -653,7 +706,7 @@
   }
 
   // Enregistrement du service worker pour l'installation sur l'écran d'accueil
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=3').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=4').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
 
   init();
 })();
