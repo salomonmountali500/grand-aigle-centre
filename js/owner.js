@@ -14,11 +14,33 @@
     money: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
     receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8M8 11h8M8 15h5"/>',
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
-    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'
   };
   const icon = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
   function toast(msg, isError) { let el = document.getElementById('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; document.body.appendChild(el); } el.textContent = msg; el.className = 'toast show' + (isError ? ' error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => { el.className = 'toast' + (isError ? ' error' : ''); }, 3000); }
   const loadingHtml = '<div class="loading-screen"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="spinner"></div><div style="font-weight:700">Ouverture du tableau de bord…</div></div>';
+
+  let installPrompt = null;
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  function updateInstallUI() {
+    const hide = standalone();
+    document.querySelectorAll('[data-install-block], [data-action="install"]').forEach(b => { b.style.display = hide ? 'none' : ''; });
+  }
+  async function doInstall() {
+    if (installPrompt) {
+      installPrompt.prompt();
+      let choice = null; try { choice = await installPrompt.userChoice; } catch (e) {}
+      installPrompt = null; updateInstallUI();
+      if (choice && choice.outcome === 'accepted') toast('Installation lancée.');
+      return;
+    }
+    const help = document.getElementById('install-help');
+    if (help) { help.classList.add('install-help-show'); help.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    toast("Menu ⋮ de Chrome puis « Ajouter à l'écran d'accueil ».");
+  }
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; updateInstallUI(); });
+  window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallUI(); toast('Aigle Proprio est installée sur le téléphone.'); });
 
   async function init() {
     app.innerHTML = loadingHtml;
@@ -29,9 +51,12 @@
       renderLogin();
     } catch (e) { renderLogin(e.message === 'reseau' ? 'Connexion Internet nécessaire pour consulter le tableau de bord.' : 'La base du centre ne répond pas pour le moment.'); }
   }
+  function installBlockHtml() {
+    return '<div class="install-box" data-install-block><div class="small bold">Installer Aigle Proprio sur le téléphone</div><div class="tiny muted" style="margin:4px 0 10px">Ajoutez le tableau de bord à l\'écran d\'accueil pour le retrouver à côté d\'Aigle Gestion.</div><button type="button" class="btn btn-soft btn-block" data-action="install">Installer Aigle Proprio</button><div class="tiny muted" id="install-help" style="margin-top:8px">Si le bouton ne réagit pas : ouvrez le menu ⋮ de Chrome, puis « Ajouter à l\'écran d\'accueil ».</div></div>';
+  }
   function renderLogin(error) {
     app.innerHTML = '<div class="auth-screen"><div class="auth-wrap"><div class="auth-brand"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="kicker">Centre d\'encadrement d\'excellence</div><h1>Le Grand Aigle</h1><p>Tableau de bord du propriétaire</p></div>' +
-      '<div class="auth-card"><h2>Accès propriétaire</h2><p class="sub">Saisissez votre code personnel pour consulter la situation du centre en temps réel. Cet espace est en lecture seule.</p><form id="owner-login" novalidate><div class="field"><label for="owner-code">Code propriétaire</label><input id="owner-code" class="code-input" type="password" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="AIGLE-PROP-••••••••" required></div><div id="owner-error" class="alert error"' + (error ? '' : ' style="display:none"') + '>' + esc(error || '') + '</div><button class="btn btn-primary btn-block" id="owner-btn" type="submit">Consulter le tableau de bord</button></form></div><div class="auth-foot">Créé par docteur Salomon – 06 872 42 25</div></div></div>';
+      '<div class="auth-card"><h2>Accès propriétaire</h2><p class="sub">Saisissez votre code personnel pour consulter la situation du centre en temps réel. Cet espace est en lecture seule.</p><form id="owner-login" novalidate><div class="field"><label for="owner-code">Code propriétaire</label><input id="owner-code" class="code-input" type="password" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="AIGLE-PROP-••••••••" required></div><div id="owner-error" class="alert error"' + (error ? '' : ' style="display:none"') + '>' + esc(error || '') + '</div><button class="btn btn-primary btn-block" id="owner-btn" type="submit">Consulter le tableau de bord</button></form>' + installBlockHtml() + '</div><div class="auth-foot">Créé par docteur Salomon – 06 872 42 25</div></div></div>';
     const form = document.getElementById('owner-login'), input = document.getElementById('owner-code'), btn = document.getElementById('owner-btn'), err = document.getElementById('owner-error');
     setTimeout(() => { try { input.focus(); } catch (e) {} }, 150);
     form.addEventListener('submit', async ev => {
@@ -41,6 +66,7 @@
       try { if (!vault) vault = await V.fetchVault(); const o = await V.unlockVault(vault, code, ROLE); state = C.migrate(o.state); dataKeyB64 = o.dataKeyB64; sessionStorage.setItem(SESSION_KEY, dataKeyB64); afterLogin(); }
       catch (e) { err.textContent = e.message === 'reseau' ? 'Connexion Internet nécessaire. Vérifiez votre réseau.' : 'Code incorrect. Vérifiez-le et réessayez.'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Consulter le tableau de bord'; input.select(); }
     });
+    updateInstallUI();
   }
   function afterLogin() {
     refreshedAt = new Date();
@@ -49,7 +75,8 @@
     refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 60000);
   }
   function renderShell() {
-    app.innerHTML = '<header class="app-header"><div class="app-header-inner"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="app-title"><strong>Le Grand Aigle</strong><span>Tableau de bord · Propriétaire</span></div><div class="header-spacer"></div><button class="icon-btn" data-action="refresh" title="Actualiser" aria-label="Actualiser">' + icon('refresh') + '</button><button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header><main class="app-main" id="view">' + dashboardHtml() + '</main><div id="modal-root"></div>';
+    app.innerHTML = '<header class="app-header"><div class="app-header-inner"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="app-title"><strong>Le Grand Aigle</strong><span>Tableau de bord · Propriétaire</span></div><div class="header-spacer"></div><button class="icon-btn" data-action="install" title="Installer Aigle Proprio" aria-label="Installer Aigle Proprio">' + icon('download') + '</button><button class="icon-btn" data-action="refresh" title="Actualiser" aria-label="Actualiser">' + icon('refresh') + '</button><button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header><main class="app-main" id="view">' + dashboardHtml() + '</main><div id="modal-root"></div>';
+    updateInstallUI();
   }
   function renderView() { const v = document.getElementById('view'); if (v) v.innerHTML = dashboardHtml(); }
   async function refresh(manual) {
@@ -61,6 +88,7 @@
   }
   app.addEventListener('click', ev => {
     const el = ev.target.closest('[data-action]'); if (!el) return;
+    if (el.dataset.action === 'install') doInstall();
     if (el.dataset.action === 'refresh') refresh(true);
     if (el.dataset.action === 'logout') { clearInterval(refreshTimer); sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; renderLogin(); }
   });
