@@ -1,20 +1,38 @@
 {
-  "id": "./index.html",
+  "id": "/grand-aigle-centre/proprietaire/",
   "name": "Le Grand Aigle — Propriétaire",
   "short_name": "Aigle Proprio",
   "description": "Tableau de bord en ligne du propriétaire du Centre d'encadrement d'Excellence Le Grand Aigle.",
   "lang": "fr",
   "dir": "ltr",
-  "start_url": "./index.html",
-  "scope": "./",
+  "start_url": "/grand-aigle-centre/proprietaire/index.html",
+  "scope": "/grand-aigle-centre/proprietaire/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#0B2C4D",
   "theme_color": "#0B2C4D",
-  "categories": ["education", "business"],
+  "categories": [
+    "education",
+    "business"
+  ],
   "icons": [
-    {"src": "../assets/owner-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "../assets/owner-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "../assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    {
+      "src": "/grand-aigle-centre/assets/owner-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/grand-aigle-centre/assets/owner-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/grand-aigle-centre/assets/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
