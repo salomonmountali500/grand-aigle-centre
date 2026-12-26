@@ -1,0 +1,38 @@
+{
+  "id": "/grand-aigle-centre/createur/",
+  "name": "Le Grand Aigle — Créateur",
+  "short_name": "Aigle Créateur",
+  "description": "Espace privé du créateur pour contrôler et bloquer les applications du Grand Aigle.",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "/grand-aigle-centre/createur/index.html",
+  "scope": "/grand-aigle-centre/createur/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#071C31",
+  "theme_color": "#071C31",
+  "categories": [
+    "education",
+    "business"
+  ],
+  "icons": [
+    {
+      "src": "/grand-aigle-centre/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/grand-aigle-centre/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/grand-aigle-centre/assets/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
