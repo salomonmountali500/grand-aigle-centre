@@ -58,7 +58,7 @@
     el.innerHTML = '<i class="dot"></i><span>' + label + '</span>';
   }
 
-  let baseline = null;
+  let baseline = null, lockWatch = null;
   const cloneState = s => JSON.parse(JSON.stringify(s));
   function snapshotState(s) { const c = cloneState(s); delete c.journal; if (c.meta) delete c.meta.updatedAt; return c; }
   const moneyLabel = v => C.isConfigured(v) ? C.formatFCFA(Number(v)) : 'non défini';
@@ -110,6 +110,8 @@
       setSavePill('saving');
       let auditId = null;
       try {
+        const fresh = await V.fetchVault();
+        if (fresh.lock && fresh.lock.locked) { vault = fresh; renderLocked(); startLockWatch(); toast("Applications bloquées. Contactez le docteur Salomon.", true); setSavePill('error'); return false; }
         const changes = describeChanges(baseline, state, message);
         if (changes.length) {
           if (!Array.isArray(state.journal)) state.journal = [];
@@ -118,7 +120,7 @@
           if (state.journal.length > 500) state.journal.length = 500;
         }
         state.meta.updatedAt = new Date().toISOString();
-        const next = await V.resealVault(vault, state, dataKeyB64);
+        const next = await V.resealVault(fresh, state, dataKeyB64);
         await V.saveVault(next);
         vault = next;
         baseline = snapshotState(state);
@@ -212,11 +214,28 @@
     });
   }
 
+  const isLocked = () => !!(vault && vault.lock && vault.lock.locked);
+  function renderLocked() {
+    app.innerHTML = '<div class="auth-screen"><div class="auth-wrap"><div class="auth-brand"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="kicker">Centre d\'encadrement d\'excellence</div><h1>Le Grand Aigle</h1><p>Espace gestionnaire</p></div><div class="auth-card center"><h2>Applications bloquées</h2><p class="sub">L\'accès au centre est momentanément suspendu par le créateur de l\'application.</p><div class="alert warn"><strong>Veuillez contacter le docteur Salomon – 06 872 42 25.</strong></div><button class="btn btn-primary btn-block" type="button" onclick="location.reload()">Actualiser</button></div></div></div>';
+  }
+  async function checkRemoteLock() {
+    if (!dataKeyB64 || document.visibilityState === 'hidden') return;
+    try {
+      const fresh = await V.fetchVault();
+      const locked = !!(fresh.lock && fresh.lock.locked);
+      if (locked && !isLocked()) { vault = fresh; renderLocked(); toast("Applications bloquées. Contactez le docteur Salomon.", true); }
+      else if (!locked && isLocked()) { vault = fresh; if (state) renderShell(); else renderLogin(); }
+    } catch (e) {}
+  }
+  function startLockWatch() { if (lockWatch) clearInterval(lockWatch); lockWatch = setInterval(checkRemoteLock, 30000); }
+
   function afterLogin() {
+    if (isLocked()) { renderLocked(); startLockWatch(); return; }
     const firstActive = C.sortedClasses(state).find(c => C.activeStudents(state).some(e => e.classeId === c.id));
     ui.appelClasse = firstActive ? firstActive.id : C.sortedClasses(state)[0].id;
     ui.appelDate = C.todayISO(); ui.appelDraft = null; ui.appelDirty = false;
     renderShell();
+    startLockWatch();
   }
 
   function renderShell() {
@@ -706,7 +725,7 @@
   }
 
   // Enregistrement du service worker pour l'installation sur l'écran d'accueil
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=4').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=5').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
 
   init();
 })();
