@@ -4,7 +4,7 @@
   const C = window.GACore, V = window.GAVault;
   const ROLE = 'proprietaire', SESSION_KEY = 'ga_proprietaire_key';
   const app = document.getElementById('app');
-  let state = null, vault = null, dataKeyB64 = null, refreshedAt = null, refreshTimer = null;
+  let state = null, vault = null, dataKeyB64 = null, refreshedAt = null, refreshTimer = null, lockedShown = false;
   const JOURNAL_KEY = 'ga_owner_journal_seen';
 
   const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,22 +70,29 @@
     });
     updateInstallUI();
   }
+  const isLocked = () => !!(vault && vault.lock && vault.lock.locked);
+  function renderLocked() {
+    lockedShown = true;
+    app.innerHTML = '<div class="auth-screen"><div class="auth-wrap"><div class="auth-brand"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="kicker">Centre d\'encadrement d\'excellence</div><h1>Le Grand Aigle</h1><p>Tableau de bord du propriétaire</p></div><div class="auth-card center"><h2>Applications bloquées</h2><p class="sub">L\'accès au centre est momentanément suspendu par le créateur de l\'application.</p><div class="alert warn"><strong>Veuillez contacter le docteur Salomon – 06 872 42 25.</strong></div><button class="btn btn-primary btn-block" type="button" data-action="refresh">Actualiser</button></div></div></div>';
+  }
   function afterLogin() {
     refreshedAt = new Date();
-    renderShell();
+    if (isLocked()) renderLocked(); else renderShell();
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(false); }, 60000);
   }
   function renderShell() {
+    lockedShown = false;
     app.innerHTML = '<header class="app-header"><div class="app-header-inner"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="app-title"><strong>Le Grand Aigle</strong><span>Tableau de bord · Propriétaire</span></div><div class="header-spacer"></div><button class="icon-btn" data-action="install" title="Installer Aigle Proprio" aria-label="Installer Aigle Proprio">' + icon('download') + '</button><button class="icon-btn" data-action="refresh" title="Actualiser" aria-label="Actualiser">' + icon('refresh') + '</button><button class="icon-btn" data-action="logout" title="Se déconnecter" aria-label="Se déconnecter">' + icon('logout') + '</button></div></header><main class="app-main" id="view">' + dashboardHtml() + '</main><div id="modal-root"></div>';
     updateInstallUI();
   }
   function renderView() { const v = document.getElementById('view'); if (v) v.innerHTML = dashboardHtml(); }
   async function refresh(manual) {
     try {
-      const fresh = await V.fetchVault();
+      const fresh = await V.fetchVault(); vault = fresh;
+      if (fresh.lock && fresh.lock.locked) { renderLocked(); if (manual) toast('Applications bloquées. Contactez le docteur Salomon.', true); return; }
       const o = await V.unlockWithDataKey(fresh, dataKeyB64);
-      vault = fresh; state = C.migrate(o.state); refreshedAt = new Date(); renderView(); if (manual) toast('Tableau de bord actualisé.');
+      state = C.migrate(o.state); refreshedAt = new Date(); if (lockedShown) renderShell(); else renderView(); if (manual) toast('Tableau de bord actualisé.');
     } catch (e) { if (manual) toast('Actualisation impossible. Vérifiez Internet.', true); }
   }
   app.addEventListener('click', ev => {
@@ -222,6 +229,6 @@
     return h;
   }
 
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=3').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=4').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
   init();
 })();
