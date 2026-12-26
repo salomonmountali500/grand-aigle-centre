@@ -1,4 +1,4 @@
-const CACHE = 'ga-gestion-v1';
+const CACHE = 'ga-gestion-v2';
 const SHELL = ['./index.html', '../css/app.css', '../js/core.js', '../js/vault.js', '../js/manager.js', '../assets/logo.png', '../assets/favicon.png', '../assets/icon-192.png', '../assets/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('ga-gestion-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
