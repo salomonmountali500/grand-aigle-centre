@@ -171,6 +171,7 @@
     app.innerHTML = loadingHtml;
     try {
       vault = await V.fetchVault();
+      if (isLocked()) { renderLocked(); startLockWatch(); return; }
       const stored = sessionStorage.getItem(SESSION_KEY);
       if (stored) {
         try {
@@ -180,6 +181,7 @@
         } catch (e) { sessionStorage.removeItem(SESSION_KEY); }
       }
       renderLogin();
+      startLockWatch();
     } catch (e) {
       renderLogin(e.message === 'reseau' ? 'Connexion Internet nécessaire pour ouvrir l\'application.' : 'La base du centre ne répond pas pour le moment.');
     }
@@ -219,7 +221,7 @@
     app.innerHTML = '<div class="auth-screen"><div class="auth-wrap"><div class="auth-brand"><img src="../assets/logo.png" alt="Le Grand Aigle"><div class="kicker">Centre d\'encadrement d\'excellence</div><h1>Le Grand Aigle</h1><p>Espace gestionnaire</p></div><div class="auth-card center"><h2>Applications bloquées</h2><p class="sub">L\'accès au centre est momentanément suspendu par le créateur de l\'application.</p><div class="alert warn"><strong>Veuillez contacter le docteur Salomon – 06 872 42 25.</strong></div><button class="btn btn-primary btn-block" type="button" onclick="location.reload()">Actualiser</button></div></div></div>';
   }
   async function checkRemoteLock() {
-    if (!dataKeyB64 || document.visibilityState === 'hidden') return;
+    if (document.visibilityState === 'hidden') return;
     try {
       const fresh = await V.fetchVault();
       const locked = !!(fresh.lock && fresh.lock.locked);
@@ -725,7 +727,7 @@
   }
 
   // Enregistrement du service worker pour l'installation sur l'écran d'accueil
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=5').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=6').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
 
   init();
 })();
