@@ -129,12 +129,12 @@
     return {
       meta: { version: VERSION_DONNEES, centre: CENTRE, anneeScolaire: schoolYear(now), createdAt: stamp, updatedAt: stamp },
       classes: CLASSES.map(c => Object.assign({}, c, { heureLimite: '08:00', fraisInscription: null, mensualite: null })),
-      eleves: [], paiements: [], depenses: [], entreesDiverses: [], presences: []
+      eleves: [], paiements: [], depenses: [], entreesDiverses: [], presences: [], journal: []
     };
   }
   function migrate(state) {
     if (!state.meta) state.meta = { version: 1, centre: CENTRE, anneeScolaire: schoolYear(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-    ['eleves', 'paiements', 'depenses', 'entreesDiverses', 'presences'].forEach(k => { if (!Array.isArray(state[k])) state[k] = []; });
+    ['eleves', 'paiements', 'depenses', 'entreesDiverses', 'presences', 'journal'].forEach(k => { if (!Array.isArray(state[k])) state[k] = []; });
     if (!Array.isArray(state.classes) || !state.classes.length) state.classes = initialState().classes;
     state.classes.forEach(c => {
       if (c.heureLimite === undefined) c.heureLimite = '08:00';
