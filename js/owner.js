@@ -5,6 +5,7 @@
   const ROLE = 'proprietaire', SESSION_KEY = 'ga_proprietaire_key';
   const app = document.getElementById('app');
   let state = null, vault = null, dataKeyB64 = null, refreshedAt = null, refreshTimer = null;
+  const JOURNAL_KEY = 'ga_owner_journal_seen';
 
   const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ICONS = {
@@ -15,7 +16,8 @@
     receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8M8 11h8M8 15h5"/>',
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
     calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
-    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/>'
   };
   const icon = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
   function toast(msg, isError) { let el = document.getElementById('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; document.body.appendChild(el); } el.textContent = msg; el.className = 'toast show' + (isError ? ' error' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => { el.className = 'toast' + (isError ? ' error' : ''); }, 3000); }
@@ -90,6 +92,7 @@
     const el = ev.target.closest('[data-action]'); if (!el) return;
     if (el.dataset.action === 'install') doInstall();
     if (el.dataset.action === 'refresh') refresh(true);
+    if (el.dataset.action === 'journal-read') { try { localStorage.setItem(JOURNAL_KEY, String(Date.now())); } catch (e) {} renderView(); toast('Journal marqué comme lu.'); }
     if (el.dataset.action === 'logout') { clearInterval(refreshTimer); sessionStorage.removeItem(SESSION_KEY); state = null; vault = null; dataKeyB64 = null; renderLogin(); }
   });
 
@@ -142,6 +145,26 @@
     return '<div class="donut-wrap">' + svg + legend + '</div>';
   }
 
+  function journalDate(iso) {
+    const d = new Date(iso); if (isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' à ' + C.pad(d.getHours()) + ':' + C.pad(d.getMinutes());
+  }
+  function journalHtml() {
+    const list = Array.isArray(state.journal) ? state.journal.slice() : [];
+    let seen = 0; try { seen = Number(localStorage.getItem(JOURNAL_KEY) || 0); } catch (e) {}
+    const unread = list.filter(e => new Date(e.date).getTime() > seen).length;
+    let h = '<div class="sec-head"><h2>Journal des modifications</h2>' + (unread ? '<span class="badge warn">' + unread + ' nouveauté' + (unread > 1 ? 's' : '') + '</span>' : '<span class="badge ok">À jour</span>') + '</div><div class="card tight">';
+    if (!list.length) { h += '<div class="muted small center" style="padding:10px">Aucune modification du gestionnaire n\'est encore enregistrée. Chaque changement sera inscrit ici automatiquement, avec son heure et son détail.</div>'; return h + '</div>'; }
+    if (unread) h += '<div class="row between mb8" style="gap:8px;flex-wrap:wrap"><div class="small bold" style="color:var(--warn)">Le gestionnaire a effectué ' + unread + ' modification' + (unread > 1 ? 's' : '') + ' depuis votre dernière consultation.</div><button class="btn btn-sm btn-soft" data-action="journal-read">Marquer comme lu</button></div>';
+    h += list.slice(0, 60).map(e => {
+      const isNew = new Date(e.date).getTime() > seen;
+      const details = Array.isArray(e.changes) ? e.changes : [];
+      return '<div class="list-line" style="align-items:flex-start"><div class="mini-ico" style="background:' + (isNew ? '#FFF1D9' : 'var(--sky)') + ';color:' + (isNew ? '#A76500' : 'var(--blue)') + '">' + icon('edit') + '</div><div class="grow"><div class="small bold">' + (isNew ? '<span class="badge warn" style="margin-right:5px">Nouveau</span>' : '') + esc(e.action || 'Modification') + '</div>' + details.map(x => '<div class="tiny" style="color:var(--ink);margin-top:3px">• ' + esc(x) + '</div>').join('') + '<div class="tiny muted" style="margin-top:4px">' + journalDate(e.date) + ' · ' + esc(e.auteur || 'Gestionnaire') + '</div></div></div>';
+    }).join('');
+    if (list.length > 60) h += '<div class="tiny muted center mt8">Les 60 modifications les plus récentes sont affichées.</div>';
+    return h + '</div>';
+  }
+
   function dashboardHtml() {
     if (!state) return '';
     const now = refreshedAt || new Date(), today = C.todayISO(now), month = C.monthKey(now);
@@ -163,6 +186,8 @@
 
     if (!anyFees) h += '<div class="alert warn"><strong>Frais non encore définis :</strong> le gestionnaire doit saisir les frais d\'inscription et les mensualités dans l\'application. Les montants attendus et les impayés resteront à zéro jusque-là.</div>';
     if (!anyActivity) h += '<div class="alert info">Le centre vient d\'ouvrir son espace numérique. Les indicateurs se rempliront dès les premières inscriptions, le premier appel et les premiers paiements.</div>';
+
+    h += journalHtml();
 
     h += '<div class="sec-head"><h2>Effectifs et ponctualité</h2></div><div class="stat-grid">' +
       '<div class="stat blue"><div class="lbl">Élèves inscrits</div><div class="val">' + active.length + '</div><div class="hint">' + pending + ' en attente d\'inscription</div></div>' +
@@ -197,6 +222,6 @@
     return h;
   }
 
-  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {})); }
+  if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js?v=3').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {})); }
   init();
 })();
