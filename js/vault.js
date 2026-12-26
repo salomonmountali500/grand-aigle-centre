@@ -36,6 +36,18 @@
     const vault = { v: 1, app: 'grand-aigle-centre', rev: 1, createdAt: stamp, updatedAt: stamp, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: ITERATIONS }, keys, payload };
     return { vault, dataKeyB64: bytesToB64(rawD) };
   }
+  async function setRoleKey(vault, code, role, dataKeyB64, now) {
+    if (!vault || !dataKeyB64) throw new Error('Coffre ou clé manquant.');
+    const rawD = b64ToBytes(dataKeyB64);
+    const salt = randomBytes(16);
+    const wrapKey = await deriveWrappingKey(String(code || ''), salt, (vault.kdf && vault.kdf.iterations) || ITERATIONS);
+    const wrapped = await encryptBytes(wrapKey, rawD, AAD_WRAP + ':' + role);
+    const out = JSON.parse(JSON.stringify(vault));
+    out.keys = Object.assign({}, out.keys, { [role]: { salt: bytesToB64(salt), iv: wrapped.iv, wrapped: wrapped.data } });
+    out.rev = (Number(vault.rev) || 0) + 1;
+    out.updatedAt = (now || new Date()).toISOString();
+    return out;
+  }
   async function unlockVault(vault, code, role) {
     if (!vault || vault.v !== 1 || !vault.keys || !vault.keys[role]) throw new Error('Code incorrect.');
     try {
@@ -80,6 +92,6 @@
     if (!res.ok) throw new Error('enregistrement_' + res.status);
     return true;
   }
-  global.GAVault = { SB_URL, ROW_ID, ITERATIONS, createVault, unlockVault, unlockWithDataKey, resealVault, fetchVault, saveVault, bytesToB64, b64ToBytes };
+  global.GAVault = { SB_URL, ROW_ID, ITERATIONS, createVault, unlockVault, setRoleKey, unlockWithDataKey, resealVault, fetchVault, saveVault, bytesToB64, b64ToBytes };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.GAVault;
 })(typeof window !== 'undefined' ? window : globalThis);
